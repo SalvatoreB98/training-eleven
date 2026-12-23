@@ -41,6 +41,7 @@
     <nav class="nav-pills" aria-label="Sezioni">
       <button class="nav-pill active" data-tab="protocol">Protocollo 4G</button>
       <button class="nav-pill" data-tab="library">32 Drill</button>
+      <button class="nav-pill" data-tab="stats">Statistiche</button>
       <button class="nav-pill" data-tab="science">12 Sett. &amp; Scienza</button>
     </nav>
 
@@ -53,10 +54,13 @@
   <!-- Floating 3D Arena Controls & Live Telemetry -->
   <aside class="arena-hud">
     <div class="hud-card hud-drill-info">
-      <div class="hud-eyebrow">
-        <span id="hud-category">FOOTWORK</span>
-        <span class="sep">•</span>
-        <span id="hud-order">SEQUENZIALE</span>
+      <div class="hud-info-top">
+        <div class="hud-eyebrow">
+          <span id="hud-category">FOOTWORK</span>
+          <span class="sep">•</span>
+          <span id="hud-order">SEQUENZIALE</span>
+        </div>
+        <button class="fav-btn" id="hud-fav-btn" type="button" title="Aggiungi ai preferiti" aria-label="Aggiungi ai preferiti">☆</button>
       </div>
       <h1 id="hud-drill-name">PH L2 - 02 Classic Falkenberg</h1>
       <p id="hud-drill-desc">BH → BH (pivot FH) → Wide FH. Salti laterali sugli spostamenti lunghi.</p>
@@ -84,20 +88,36 @@
       <div class="sequence-strip" id="sequence-strip"></div>
     </div>
 
-    <!-- Live Session Timer -->
-    <div class="hud-card hud-timer">
-      <div class="timer-top">
-        <span class="hud-eyebrow">DRILL TIMER</span>
-        <button class="icon-btn" id="sound-toggle" title="Audio segnali">🔊</button>
+    <!-- Session Checklist & Ball Machine Log -->
+    <div class="hud-card hud-session">
+      <div class="session-top">
+        <span class="hud-eyebrow">SESSIONE ATTIVA</span>
+        <div class="session-top-actions">
+          <span class="session-pill" id="session-live-pill">0 drill · 0 min</span>
+          <button class="icon-btn" id="sound-toggle" type="button" title="Audio segnali">🔊</button>
+        </div>
       </div>
-      <div class="timer-display" id="timer-display">04:00</div>
+
+      <div class="session-drill-bar">
+        <button class="btn-check" id="hud-done-btn" type="button">
+          <span class="check-box" id="hud-done-icon">✓</span>
+          <span id="hud-done-label">Segna Fatto</span>
+        </button>
+        <div class="min-stepper" title="Minuti sulla ball machine del visore">
+          <button class="step-btn" id="min-dec" type="button" aria-label="Riduci minuti">−</button>
+          <span class="step-val"><strong id="session-drill-min">4</strong>m</span>
+          <button class="step-btn" id="min-inc" type="button" aria-label="Aumenta minuti">+</button>
+        </div>
+        <button class="btn-ghost" id="hud-next-btn" type="button" title="Prossimo drill">Avanti →</button>
+      </div>
+
       <div class="timer-progress-track">
-        <div class="timer-progress-fill" id="timer-progress"></div>
+        <div class="timer-progress-fill" id="session-progress"></div>
       </div>
-      <div class="timer-controls">
-        <button class="btn-primary" id="timer-play">▶ Avvia</button>
-        <button class="btn-ghost" id="timer-reset">↺ Reset</button>
-        <button class="btn-ghost" id="timer-done" title="Segna completato">✓ Fatto</button>
+
+      <div class="session-footer">
+        <button class="btn-save-session" id="save-session-btn" type="button">✓ Salva Allenamento</button>
+        <button class="btn-ghost small" id="reset-session-btn" type="button" title="Azzera le spunte della sessione attiva">Azzera</button>
       </div>
     </div>
 
@@ -128,7 +148,7 @@
           <h2>Piano Scientifico</h2>
         </div>
         <div class="progress-badge">
-          <span id="completed-count">0</span>/<span id="total-plan-count">20</span> blocchi
+          <span id="completed-count">0</span>/<span id="total-plan-count">24</span> fatti
         </div>
       </div>
 
@@ -152,7 +172,103 @@
       <div class="drill-list compact" id="library-drill-list"></div>
     </section>
 
-    <!-- TAB 3: 12-WEEK PROGRESSION & BENCHMARK LAB -->
+    <!-- TAB 3: STATISTICS, FAVORITES & WEEKLY TRACKING -->
+    <section class="tab-panel" id="tab-stats">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">TRACKING &amp; ANALYTICS</span>
+          <h2>Statistiche</h2>
+        </div>
+        <div class="stats-head-actions">
+          <button class="btn-ghost small" id="export-stats-btn" type="button" title="Esporta backup JSON">Esporta</button>
+        </div>
+      </div>
+
+      <!-- Active unsaved session banner (shown dynamically when drills are checked) -->
+      <div class="active-session-banner hidden" id="stats-active-banner">
+        <div>
+          <strong id="stats-active-text">Sessione in corso: 0 drill · 0 min</strong>
+          <span>Salvala per aggiungerla allo storico settimanale.</span>
+        </div>
+        <button class="btn-primary small" id="stats-quick-save" type="button">Salva ora</button>
+      </div>
+
+      <!-- KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">TEMPO TOTALE</span>
+          <strong class="kpi-value c-cyan-txt" id="kpi-total-time">0 min</strong>
+          <span class="kpi-sub" id="kpi-avg-time">Media 0 min/sess.</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">QUESTA SETTIMANA</span>
+          <strong class="kpi-value c-lime-txt" id="kpi-week-sessions">0 / 4</strong>
+          <span class="kpi-sub" id="kpi-week-avg">Media 0.0 / sett.</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">ALLENAMENTI</span>
+          <strong class="kpi-value" id="kpi-total-sessions">0</strong>
+          <span class="kpi-sub" id="kpi-streak">Streak: 0 sett.</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">DRILL FATTI</span>
+          <strong class="kpi-value c-coral-txt" id="kpi-total-drills">0</strong>
+          <span class="kpi-sub" id="kpi-fav-count">0 preferiti</span>
+        </div>
+      </div>
+
+      <!-- Weekly Activity Chart -->
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <div>
+            <span class="eyebrow">ULTIME 8 SETTIMANE</span>
+            <h3>Allenamenti a settimana</h3>
+          </div>
+          <div class="mini-toggle" role="group" aria-label="Metrica grafico">
+            <button class="mini-btn active" data-chart-mode="sessions" type="button">Sessioni</button>
+            <button class="mini-btn" data-chart-mode="minutes" type="button">Minuti</button>
+          </div>
+        </div>
+        <canvas id="weekly-chart" width="380" height="145"></canvas>
+      </div>
+
+      <!-- Favorite Drills -->
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <div>
+            <span class="eyebrow">ACCESSO RAPIDO</span>
+            <h3>★ Esercizi Preferiti</h3>
+          </div>
+        </div>
+        <div class="fav-list" id="stats-fav-list"></div>
+      </div>
+
+      <!-- Most Practiced & Categories -->
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <div>
+            <span class="eyebrow">DISTRIBUZIONE ALLENAMENTO</span>
+            <h3>Top Drill &amp; Categorie</h3>
+          </div>
+        </div>
+        <div class="top-drills-list" id="stats-top-drills"></div>
+        <div class="cat-bars" id="stats-cat-bars"></div>
+      </div>
+
+      <!-- Session History -->
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <div>
+            <span class="eyebrow">CRONOLOGIA</span>
+            <h3>Storico Allenamenti</h3>
+          </div>
+          <button class="btn-ghost small" id="clear-history-btn" type="button" title="Cancella storico sessioni">Reset</button>
+        </div>
+        <div class="session-history" id="session-history-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 12-WEEK PROGRESSION & BENCHMARK LAB -->
     <section class="tab-panel" id="tab-science">
       <div class="panel-head">
         <div>

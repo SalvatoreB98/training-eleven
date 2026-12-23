@@ -1,25 +1,111 @@
 import { DRILLS, SHOT_SPECS, WEEKLY_PLAN, PHASES_12W, SCIENCE_CARDS } from './drills-data.js';
 import { Arena3D } from './scene3d.js';
 
-const STORAGE_DONE  = 'eleven_lab_done_v1';
-const STORAGE_BENCH = 'eleven_lab_bench_v1';
+const STORAGE_DONE_LEGACY = 'eleven_lab_done_v1';
+const STORAGE_SESSION     = 'eleven_lab_session_v2';
+const STORAGE_HISTORY     = 'eleven_lab_history_v1';
+const STORAGE_FAVS        = 'eleven_lab_favs_v1';
+const STORAGE_BENCH       = 'eleven_lab_bench_v1';
+
+function safeParse(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function getDrill(id) {
+  return DRILLS.find((d) => d.id === id) || DRILLS[0];
+}
+
+// Load active session (with migration from legacy doneBlocks if present)
+function loadInitialSession() {
+  const saved = safeParse(STORAGE_SESSION, null);
+  if (saved && typeof saved === 'object') {
+    return {
+      level: saved.level === 1 ? 1 : 2,
+      activeDay: Number(saved.activeDay) || 1,
+      activeDrillId: saved.activeDrillId || '02',
+      activeBlockKey: saved.activeBlockKey ?? '1-2',
+      startedAt: saved.startedAt || null,
+      completed: saved.completed && typeof saved.completed === 'object' ? saved.completed : {},
+      customMinutes: saved.customMinutes && typeof saved.customMinutes === 'object' ? saved.customMinutes : {},
+    };
+  }
+
+  // Migrate legacy checkmarks if any
+  const legacyDone = safeParse(STORAGE_DONE_LEGACY, []);
+  const completed = {};
+  if (Array.isArray(legacyDone)) {
+    legacyDone.forEach((key) => {
+      const [dayStr, idxStr] = String(key).split('-');
+      const plan = WEEKLY_PLAN.find((d) => d.day === Number(dayStr));
+      const block = plan?.blocks[Number(idxStr)];
+      if (block) {
+        const drill = getDrill(block.drillId);
+        completed[key] = {
+          key,
+          drillId: drill.id,
+          level: block.recLevel,
+          min: drill.min,
+          completedAt: new Date().toISOString(),
+        };
+      }
+    });
+  }
+
+  return {
+    level: 2,
+    activeDay: 1,
+    activeDrillId: '02',
+    activeBlockKey: '1-2',
+    startedAt: Object.keys(completed).length ? new Date().toISOString() : null,
+    completed,
+    customMinutes: {},
+  };
+}
+
+const initialSession = loadInitialSession();
 
 const state = {
-  level: 2,
-  activeDay: 1,
+  level: initialSession.level,
+  activeDay: initialSession.activeDay,
   activeCategory: 'Tutti',
-  activeDrillId: '02',
-  activeBlockKey: '1-2',
-  doneBlocks: new Set(JSON.parse(localStorage.getItem(STORAGE_DONE) || '[]')),
-  benchmarks: JSON.parse(localStorage.getItem(STORAGE_BENCH) || '[]'),
+  activeDrillId: initialSession.activeDrillId,
+  activeBlockKey: initialSession.activeBlockKey,
+  sessionStartedAt: initialSession.startedAt,
+  completed: initialSession.completed,         // Record<key, { key, drillId, level, min, completedAt }>
+  customMinutes: initialSession.customMinutes, // Record<drillId, number>
+  history: safeParse(STORAGE_HISTORY, []),     // Array<SavedSession>
+  favorites: new Set(safeParse(STORAGE_FAVS, [])),
+  benchmarks: safeParse(STORAGE_BENCH, []),
+  weeklyChartMode: 'sessions',                 // 'sessions' | 'minutes'
   soundEnabled: true,
-  timerSeconds: 240,
-  timerTotal: 240,
-  timerRunning: false,
-  timerInterval: null,
 };
 
-// Web Audio API synth for crisp start/finish tones
+function persistSession() {
+  localStorage.setItem(STORAGE_SESSION, JSON.stringify({
+    level: state.level,
+    activeDay: state.activeDay,
+    activeDrillId: state.activeDrillId,
+    activeBlockKey: state.activeBlockKey,
+    startedAt: state.sessionStartedAt,
+    completed: state.completed,
+    customMinutes: state.customMinutes,
+  }));
+}
+
+function persistHistory() {
+  localStorage.setItem(STORAGE_HISTORY, JSON.stringify(state.history));
+}
+
+function persistFavorites() {
+  localStorage.setItem(STORAGE_FAVS, JSON.stringify([...state.favorites]));
+}
+
+// Web Audio API synth for crisp feedback tones
 let audioCtx = null;
 function playTone(freq = 660, dur = 0.14, type = 'sine') {
   if (!state.soundEnabled) return;
@@ -29,7 +115,7 @@ function playTone(freq = 660, dur = 0.14, type = 'sine') {
     const gain = audioCtx.createGain();
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.11, audioCtx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
@@ -38,14 +124,68 @@ function playTone(freq = 660, dur = 0.14, type = 'sine') {
   } catch (_) {}
 }
 
-function getDrill(id) {
-  return DRILLS.find((d) => d.id === id) || DRILLS[0];
+// Subtle floating toast
+let toastEl = null;
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.className = 'toast';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
 }
 
-function formatTime(sec) {
-  const m = Math.floor(sec / 60).toString().padStart(2, '0');
-  const s = (sec % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+function formatMinutes(totalMin) {
+  const m = Math.round(totalMin);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h}h ${rem}m` : `${h}h`;
+}
+
+function getDrillMinutes(drillId) {
+  return state.customMinutes[drillId] || getDrill(drillId).min;
+}
+
+function getCurrentItemKey() {
+  return state.activeBlockKey || `lib-${state.activeDrillId}`;
+}
+
+function getActiveSessionTotals() {
+  const items = Object.values(state.completed);
+  const count = items.length;
+  const minutes = items.reduce((sum, it) => sum + (Number(it.min) || 0), 0);
+  return { count, minutes, items };
+}
+
+// ISO Week helpers (Monday-based week key: YYYY-Www)
+function getMondayOfWeek(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diff = (day === 0 ? -6 : 1 - day);
+  d.setDate(d.getDate() + diff);
+  return d;
+}
+
+function getWeekKey(date) {
+  const mon = getMondayOfWeek(date);
+  const y = mon.getFullYear();
+  const m = String(mon.getMonth() + 1).padStart(2, '0');
+  const d = String(mon.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getISOWeekNumber(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
 }
 
 // Initialize Three.js 3D Arena
@@ -65,6 +205,7 @@ function selectDrill(drillId, blockKey = null, overrideLevel = null) {
   }
   state.activeDrillId = drillId;
   state.activeBlockKey = blockKey;
+  persistSession();
 
   const drill = getDrill(drillId);
   const prefix = state.level === 2 ? 'PH L2' : 'PH';
@@ -91,7 +232,7 @@ function selectDrill(drillId, blockKey = null, overrideLevel = null) {
     minS === maxS ? `${fmtSpin(minS)} ±${tbSp} rps` : `${fmtSpin(minS)}..${fmtSpin(maxS)} rps`;
   document.getElementById('tele-speed').textContent = `${avgSpd} m/s`;
   document.getElementById('tele-rate').textContent = `${avgRate} s`;
-  document.getElementById('tele-dur').textContent = `${drill.min}:00`;
+  document.getElementById('tele-dur').textContent = `${getDrillMinutes(drill.id)} min`;
 
   // Render sequence pills
   const strip = document.getElementById('sequence-strip');
@@ -99,88 +240,236 @@ function selectDrill(drillId, blockKey = null, overrideLevel = null) {
     .map((s, i) => `<span class="seq-pill t-${s.type}">${i + 1}. ${s.label}</span>`)
     .join('');
 
-  // Reset timer to drill's recommended Penhold minutes
-  stopTimer();
-  state.timerTotal = drill.min * 60;
-  state.timerSeconds = state.timerTotal;
-  renderTimer();
-
   // Launch 3D trajectories
   arena.setDrill(drill, state.level);
 
-  // Highlight active cards
+  // Update HUD session controls, favorite state & cards
+  renderHudSession();
   renderDayDrills();
   renderLibraryDrills();
 }
 
-// Timer Logic
-function renderTimer() {
-  document.getElementById('timer-display').textContent = formatTime(state.timerSeconds);
-  const pct = state.timerTotal > 0 ? ((state.timerTotal - state.timerSeconds) / state.timerTotal) * 100 : 0;
-  document.getElementById('timer-progress').style.width = `${pct}%`;
-  document.getElementById('timer-play').textContent = state.timerRunning ? '⏸ Pausa' : '▶ Avvia';
+// Render Active Session Card in HUD
+function renderHudSession() {
+  const drill = getDrill(state.activeDrillId);
+  const currentKey = getCurrentItemKey();
+  const isDone = Boolean(state.completed[currentKey]);
+  const isFav = state.favorites.has(drill.id);
+  const mins = state.completed[currentKey]?.min ?? getDrillMinutes(drill.id);
+
+  // Favorite button in HUD
+  const favBtn = document.getElementById('hud-fav-btn');
+  favBtn.textContent = isFav ? '★' : '☆';
+  favBtn.classList.toggle('is-fav', isFav);
+  favBtn.title = isFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+
+  // Checkmark button
+  const doneBtn = document.getElementById('hud-done-btn');
+  doneBtn.classList.toggle('is-done', isDone);
+  document.getElementById('hud-done-label').textContent = isDone ? 'Fatto!' : 'Segna Fatto';
+
+  // Minutes stepper & telemetry duration
+  document.getElementById('session-drill-min').textContent = mins;
+  document.getElementById('tele-dur').textContent = `${mins} min`;
+
+  // Live session pill & progress bar
+  const { count, minutes } = getActiveSessionTotals();
+  document.getElementById('session-live-pill').textContent = `${count} drill · ${minutes} min`;
+
+  const dayPlan = WEEKLY_PLAN.find((d) => d.day === state.activeDay);
+  const dayTotal = dayPlan ? dayPlan.blocks.length : 1;
+  const dayDone = dayPlan
+    ? dayPlan.blocks.filter((_, idx) => Boolean(state.completed[`${dayPlan.day}-${idx}`])).length
+    : 0;
+  const pct = Math.min(100, Math.round(((dayDone || count) / Math.max(dayTotal, count, 1)) * 100));
+  document.getElementById('session-progress').style.width = `${count > 0 ? pct : 0}%`;
+
+  const saveBtn = document.getElementById('save-session-btn');
+  saveBtn.disabled = count === 0;
+  saveBtn.textContent = count > 0
+    ? `✓ Salva Allenamento (${minutes}m)`
+    : '✓ Salva Allenamento';
 }
 
-function stopTimer() {
-  state.timerRunning = false;
-  if (state.timerInterval) clearInterval(state.timerInterval);
-  state.timerInterval = null;
-}
-
-function toggleTimer() {
-  if (state.timerRunning) {
-    stopTimer();
+// Toggle completion of any drill or protocol block
+function toggleItemDone(key, drillId, level = state.level) {
+  if (state.completed[key]) {
+    delete state.completed[key];
+    playTone(440, 0.08);
   } else {
-    if (state.timerSeconds <= 0) state.timerSeconds = state.timerTotal;
-    state.timerRunning = true;
-    playTone(740, 0.12);
-    state.timerInterval = setInterval(() => {
-      state.timerSeconds--;
-      if (state.timerSeconds <= 0) {
-        state.timerSeconds = 0;
-        stopTimer();
-        playTone(880, 0.25);
-        setTimeout(() => playTone(1100, 0.3), 180);
-        markCurrentDone();
-      }
-      renderTimer();
-    }, 1000);
+    if (!state.sessionStartedAt) state.sessionStartedAt = new Date().toISOString();
+    state.completed[key] = {
+      key,
+      drillId,
+      level,
+      min: getDrillMinutes(drillId),
+      completedAt: new Date().toISOString(),
+    };
+    playTone(880, 0.12);
   }
-  renderTimer();
-}
-
-function markCurrentDone() {
-  if (!state.activeBlockKey) return;
-  if (state.doneBlocks.has(state.activeBlockKey)) {
-    state.doneBlocks.delete(state.activeBlockKey);
-  } else {
-    state.doneBlocks.add(state.activeBlockKey);
-    playTone(980, 0.14);
+  if (Object.keys(state.completed).length === 0) {
+    state.sessionStartedAt = null;
   }
-  localStorage.setItem(STORAGE_DONE, JSON.stringify([...state.doneBlocks]));
+  persistSession();
   updateProgressBadge();
+  renderHudSession();
   renderDayDrills();
+  renderLibraryDrills();
+  renderStatsTab();
+}
+
+function toggleFavorite(drillId) {
+  if (state.favorites.has(drillId)) {
+    state.favorites.delete(drillId);
+  } else {
+    state.favorites.add(drillId);
+    playTone(980, 0.09);
+  }
+  persistFavorites();
+  renderHudSession();
+  renderDayDrills();
+  renderLibraryFilters();
+  renderLibraryDrills();
+  renderStatsTab();
+}
+
+function adjustCurrentMinutes(delta) {
+  const drillId = state.activeDrillId;
+  const cur = getDrillMinutes(drillId);
+  const next = Math.max(1, Math.min(60, cur + delta));
+  state.customMinutes[drillId] = next;
+  const key = getCurrentItemKey();
+  if (state.completed[key]) {
+    state.completed[key].min = next;
+  }
+  persistSession();
+  renderHudSession();
+  renderDayDrills();
+  renderLibraryDrills();
+  renderStatsTab();
+}
+
+function goNextDrill() {
+  if (state.activeBlockKey) {
+    const [dayStr, idxStr] = state.activeBlockKey.split('-');
+    const plan = WEEKLY_PLAN.find((d) => d.day === Number(dayStr));
+    if (plan) {
+      const nextIdx = (Number(idxStr) + 1) % plan.blocks.length;
+      const nextBlock = plan.blocks[nextIdx];
+      selectDrill(nextBlock.drillId, `${plan.day}-${nextIdx}`, nextBlock.recLevel);
+      return;
+    }
+  }
+  const idx = DRILLS.findIndex((d) => d.id === state.activeDrillId);
+  const nextDrill = DRILLS[(idx + 1) % DRILLS.length];
+  selectDrill(nextDrill.id, null);
+}
+
+function deriveSessionLabel(items) {
+  const dayCounts = {};
+  let libCount = 0;
+  items.forEach((it) => {
+    if (it.key.startsWith('lib-')) {
+      libCount++;
+    } else {
+      const d = Number(it.key.split('-')[0]);
+      dayCounts[d] = (dayCounts[d] || 0) + 1;
+    }
+  });
+  const days = Object.keys(dayCounts).map(Number).sort((a, b) => dayCounts[b] - dayCounts[a]);
+  if (days.length === 1 && libCount === 0) {
+    const plan = WEEKLY_PLAN.find((p) => p.day === days[0]);
+    return `${plan.short} · ${plan.title}`;
+  }
+  if (days.length >= 1) {
+    const plan = WEEKLY_PLAN.find((p) => p.day === days[0]);
+    return `${plan.short} + Extra (${items.length} drill)`;
+  }
+  return `Sessione Libera (${items.length} drill)`;
+}
+
+function saveCurrentSession() {
+  const { count, minutes, items } = getActiveSessionTotals();
+  if (count === 0) {
+    showToast('Spunta almeno un drill prima di salvare.');
+    return;
+  }
+
+  const record = {
+    id: `sess_${Date.now()}`,
+    date: new Date().toISOString(),
+    label: deriveSessionLabel(items),
+    totalMin: minutes,
+    drills: items.map((it) => {
+      const d = getDrill(it.drillId);
+      return {
+        drillId: d.id,
+        cat: d.cat,
+        level: it.level || state.level,
+        min: Number(it.min) || d.min,
+      };
+    }),
+  };
+
+  state.history.push(record);
+  persistHistory();
+
+  // Clear active session checkmarks ready for the next workout
+  state.completed = {};
+  state.sessionStartedAt = null;
+  persistSession();
+
+  playTone(784, 0.14);
+  setTimeout(() => playTone(1046, 0.22), 130);
+  showToast(`✓ Salvato: ${count} drill · ${formatMinutes(minutes)}`);
+
+  updateProgressBadge();
+  renderHudSession();
+  renderDayDrills();
+  renderLibraryDrills();
+  renderStatsTab();
+}
+
+function resetActiveSession() {
+  const { count } = getActiveSessionTotals();
+  if (count === 0) return;
+  if (!confirm(`Azzerare le ${count} spunte della sessione attiva?`)) return;
+  state.completed = {};
+  state.sessionStartedAt = null;
+  persistSession();
+  updateProgressBadge();
+  renderHudSession();
+  renderDayDrills();
+  renderLibraryDrills();
+  renderStatsTab();
+  showToast('Spunte della sessione azzerate');
 }
 
 function updateProgressBadge() {
   const total = WEEKLY_PLAN.reduce((sum, d) => sum + d.blocks.length, 0);
-  document.getElementById('completed-count').textContent = state.doneBlocks.size;
+  const planDone = Object.keys(state.completed).filter((k) => !k.startsWith('lib-')).length;
+  document.getElementById('completed-count').textContent = planDone;
   document.getElementById('total-plan-count').textContent = total;
 }
 
 // Render 4-Day Protocol
 function renderDayTabs() {
   const wrap = document.getElementById('day-tabs');
-  wrap.innerHTML = WEEKLY_PLAN.map((d) => `
-    <button class="day-tab ${d.day === state.activeDay ? 'active' : ''}" data-day="${d.day}">
-      <strong>${d.short}</strong>
-      <span>${d.duration}</span>
-    </button>
-  `).join('');
+  wrap.innerHTML = WEEKLY_PLAN.map((d) => {
+    const doneInDay = d.blocks.filter((_, idx) => Boolean(state.completed[`${d.day}-${idx}`])).length;
+    const sub = doneInDay > 0 ? `${doneInDay}/${d.blocks.length} ✓` : d.duration;
+    return `
+      <button class="day-tab ${d.day === state.activeDay ? 'active' : ''}" data-day="${d.day}">
+        <strong>${d.short}</strong>
+        <span>${sub}</span>
+      </button>
+    `;
+  }).join('');
 
   wrap.querySelectorAll('.day-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeDay = Number(btn.dataset.day);
+      persistSession();
       renderDayTabs();
       renderDayDrills();
       const firstBlock = WEEKLY_PLAN.find((d) => d.day === state.activeDay).blocks[0];
@@ -190,6 +479,7 @@ function renderDayTabs() {
 }
 
 function renderDayDrills() {
+  renderDayTabs();
   const plan = WEEKLY_PLAN.find((d) => d.day === state.activeDay);
   document.getElementById('day-summary').innerHTML = `
     <h3>Giorno ${plan.day} — ${plan.title}</h3>
@@ -201,25 +491,43 @@ function renderDayDrills() {
     const drill = getDrill(b.drillId);
     const key = `${plan.day}-${idx}`;
     const isActive = state.activeBlockKey === key;
-    const isDone = state.doneBlocks.has(key);
+    const isDone = Boolean(state.completed[key]);
+    const isFav = state.favorites.has(drill.id);
+    const mins = state.completed[key]?.min ?? getDrillMinutes(drill.id);
     const pref = b.recLevel === 2 ? 'PH L2' : 'PH';
+
     return `
-      <button class="drill-card ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}" data-id="${drill.id}" data-key="${key}" data-lvl="${b.recLevel}">
-        <div class="dc-top">
-          <span class="dc-phase">${isDone ? '✓ ' : ''}${b.phase}</span>
-          <span class="dc-meta">
-            ${drill.random ? '<span class="tag-rnd">RND</span>' : ''}
-            <span>${drill.min} min</span>
-          </span>
+      <div class="drill-card ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}" data-id="${drill.id}" data-key="${key}" data-lvl="${b.recLevel}" role="button" tabindex="0">
+        <button class="dc-check ${isDone ? 'checked' : ''}" data-action="check" type="button" title="${isDone ? 'Rimuovi spunta' : 'Segna come fatto'}" aria-label="Segna completato">✓</button>
+        <div class="dc-body">
+          <div class="dc-top">
+            <span class="dc-phase">${b.phase}</span>
+            <span class="dc-meta">
+              ${drill.random ? '<span class="tag-rnd">RND</span>' : ''}
+              <span>${mins} min</span>
+              <button class="dc-fav ${isFav ? 'is-fav' : ''}" data-action="fav" type="button" title="${isFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}">${isFav ? '★' : '☆'}</button>
+            </span>
+          </div>
+          <div class="dc-title">${pref} - ${drill.name}</div>
+          <div class="dc-desc">${drill.desc}</div>
         </div>
-        <div class="dc-title">${pref} - ${drill.name}</div>
-        <div class="dc-desc">${drill.desc}</div>
-      </button>
+      </div>
     `;
   }).join('');
 
   list.querySelectorAll('.drill-card').forEach((card) => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-action]');
+      if (actionBtn) {
+        e.stopPropagation();
+        const act = actionBtn.dataset.action;
+        if (act === 'check') {
+          toggleItemDone(card.dataset.key, card.dataset.id, Number(card.dataset.lvl));
+        } else if (act === 'fav') {
+          toggleFavorite(card.dataset.id);
+        }
+        return;
+      }
       selectDrill(card.dataset.id, card.dataset.key, Number(card.dataset.lvl));
       if (window.innerWidth <= 960) {
         document.getElementById('canvas-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -230,10 +538,13 @@ function renderDayDrills() {
 
 // Render 32-Drill Library
 function renderLibraryFilters() {
-  const cats = ['Tutti', ...new Set(DRILLS.map((d) => d.cat))];
+  const favLabel = `★ Preferiti${state.favorites.size ? ` (${state.favorites.size})` : ''}`;
+  const cats = ['Tutti', 'Preferiti', ...new Set(DRILLS.map((d) => d.cat))];
   const wrap = document.getElementById('category-filters');
   wrap.innerHTML = cats.map((c) => `
-    <button class="flt-btn ${c === state.activeCategory ? 'active' : ''}" data-cat="${c}">${c}</button>
+    <button class="flt-btn ${c === state.activeCategory ? 'active' : ''}" data-cat="${c}">
+      ${c === 'Preferiti' ? favLabel : c}
+    </button>
   `).join('');
 
   wrap.querySelectorAll('.flt-btn').forEach((btn) => {
@@ -246,33 +557,366 @@ function renderLibraryFilters() {
 }
 
 function renderLibraryDrills() {
-  const filtered = state.activeCategory === 'Tutti'
-    ? DRILLS
-    : DRILLS.filter((d) => d.cat === state.activeCategory);
+  let filtered = DRILLS;
+  if (state.activeCategory === 'Preferiti') {
+    filtered = DRILLS.filter((d) => state.favorites.has(d.id));
+  } else if (state.activeCategory !== 'Tutti') {
+    filtered = DRILLS.filter((d) => d.cat === state.activeCategory);
+  }
   const prefix = state.level === 2 ? 'PH L2' : 'PH';
 
   const list = document.getElementById('library-drill-list');
-  list.innerHTML = filtered.map((d) => `
-    <button class="drill-card ${d.id === state.activeDrillId && !state.activeBlockKey ? 'active' : ''}" data-id="${d.id}">
-      <div class="dc-top">
-        <span class="dc-phase">${d.cat.toUpperCase()}</span>
-        <span class="dc-meta">
-          ${d.random ? '<span class="tag-rnd">RND</span>' : ''}
-          <span>${d.min} min</span>
-        </span>
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty-hint">Nessun drill nei preferiti. Tocca ☆ su un esercizio per aggiungerlo!</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((d) => {
+    const key = `lib-${d.id}`;
+    const isDone = Boolean(state.completed[key]);
+    const isFav = state.favorites.has(d.id);
+    const mins = state.completed[key]?.min ?? getDrillMinutes(d.id);
+    return `
+      <div class="drill-card ${d.id === state.activeDrillId && !state.activeBlockKey ? 'active' : ''} ${isDone ? 'done' : ''}" data-id="${d.id}" data-key="${key}" role="button" tabindex="0">
+        <button class="dc-check ${isDone ? 'checked' : ''}" data-action="check" type="button" title="${isDone ? 'Rimuovi spunta' : 'Segna come fatto'}" aria-label="Segna completato">✓</button>
+        <div class="dc-body">
+          <div class="dc-top">
+            <span class="dc-phase">${d.cat.toUpperCase()}</span>
+            <span class="dc-meta">
+              ${d.random ? '<span class="tag-rnd">RND</span>' : ''}
+              <span>${mins} min</span>
+              <button class="dc-fav ${isFav ? 'is-fav' : ''}" data-action="fav" type="button" title="${isFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}">${isFav ? '★' : '☆'}</button>
+            </span>
+          </div>
+          <div class="dc-title">${prefix} - ${d.name}</div>
+          <div class="dc-desc">${d.desc}</div>
+        </div>
       </div>
-      <div class="dc-title">${prefix} - ${d.name}</div>
-      <div class="dc-desc">${d.desc}</div>
-    </button>
-  `).join('');
+    `;
+  }).join('');
 
   list.querySelectorAll('.drill-card').forEach((card) => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-action]');
+      if (actionBtn) {
+        e.stopPropagation();
+        const act = actionBtn.dataset.action;
+        if (act === 'check') {
+          toggleItemDone(card.dataset.key, card.dataset.id, state.level);
+        } else if (act === 'fav') {
+          toggleFavorite(card.dataset.id);
+        }
+        return;
+      }
       selectDrill(card.dataset.id, null);
       if (window.innerWidth <= 960) {
         document.getElementById('canvas-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
+  });
+}
+
+// ==================== STATISTICS TAB ====================
+function computeWeeklyBuckets(numWeeks = 8) {
+  const now = new Date();
+  const thisMonday = getMondayOfWeek(now);
+  const buckets = [];
+  const map = new Map();
+
+  for (let i = numWeeks - 1; i >= 0; i--) {
+    const mon = new Date(thisMonday);
+    mon.setDate(thisMonday.getDate() - i * 7);
+    const key = getWeekKey(mon);
+    const label = i === 0 ? 'Questa' : `S${getISOWeekNumber(mon)}`;
+    const bucket = { key, label, sessions: 0, minutes: 0, isCurrent: i === 0 };
+    buckets.push(bucket);
+    map.set(key, bucket);
+  }
+
+  state.history.forEach((sess) => {
+    const wk = getWeekKey(new Date(sess.date));
+    const b = map.get(wk);
+    if (b) {
+      b.sessions += 1;
+      b.minutes += Number(sess.totalMin) || 0;
+    }
+  });
+
+  return buckets;
+}
+
+function computeWeekStreak() {
+  if (!state.history.length) return 0;
+  const activeWeeks = new Set(state.history.map((s) => getWeekKey(new Date(s.date))));
+  const nowMon = getMondayOfWeek(new Date());
+  let streak = 0;
+
+  // Allow streak to start from this week or last week if user hasn't trained yet this week
+  let cursor = new Date(nowMon);
+  if (!activeWeeks.has(getWeekKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  while (activeWeeks.has(getWeekKey(cursor))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  return streak;
+}
+
+function renderStatsTab() {
+  // Active session banner
+  const { count: activeCount, minutes: activeMins } = getActiveSessionTotals();
+  const banner = document.getElementById('stats-active-banner');
+  if (activeCount > 0) {
+    banner.classList.remove('hidden');
+    document.getElementById('stats-active-text').textContent =
+      `Sessione in corso: ${activeCount} drill · ${formatMinutes(activeMins)}`;
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  // Aggregate metrics from saved sessions
+  const totalSessions = state.history.length;
+  const totalMinutes = state.history.reduce((s, x) => s + (Number(x.totalMin) || 0), 0);
+  const avgMin = totalSessions ? Math.round(totalMinutes / totalSessions) : 0;
+  const totalDrills = state.history.reduce((s, x) => s + (x.drills?.length || 0), 0);
+
+  const thisWeekKey = getWeekKey(new Date());
+  const thisWeekSessions = state.history.filter((s) => getWeekKey(new Date(s.date)) === thisWeekKey).length;
+
+  // Average sessions/week over active span (at least 1 week)
+  let avgPerWeek = 0;
+  if (totalSessions > 0) {
+    const dates = state.history.map((s) => getMondayOfWeek(new Date(s.date)).getTime());
+    const earliest = Math.min(...dates);
+    const current = getMondayOfWeek(new Date()).getTime();
+    const spanWeeks = Math.max(1, Math.round((current - earliest) / (7 * 86400000)) + 1);
+    avgPerWeek = totalSessions / spanWeeks;
+  }
+
+  const streak = computeWeekStreak();
+
+  document.getElementById('kpi-total-time').textContent = formatMinutes(totalMinutes);
+  document.getElementById('kpi-avg-time').textContent = `Media ${avgMin} min/sess.`;
+  document.getElementById('kpi-week-sessions').textContent = `${thisWeekSessions} / 4`;
+  document.getElementById('kpi-week-avg').textContent = `Media ${avgPerWeek.toFixed(1)} / sett.`;
+  document.getElementById('kpi-total-sessions').textContent = String(totalSessions);
+  document.getElementById('kpi-streak').textContent = `Streak: ${streak} sett.`;
+  document.getElementById('kpi-total-drills').textContent = String(totalDrills);
+  document.getElementById('kpi-fav-count').textContent = `${state.favorites.size} preferiti`;
+
+  // Weekly bar chart
+  drawWeeklyChart();
+
+  // Drill counts & category minutes
+  const drillStats = new Map(); // drillId -> { count, min }
+  const catStats = new Map();   // cat -> { count, min }
+  state.history.forEach((sess) => {
+    (sess.drills || []).forEach((entry) => {
+      const d = getDrill(entry.drillId);
+      const cur = drillStats.get(d.id) || { count: 0, min: 0 };
+      cur.count += 1;
+      cur.min += Number(entry.min) || d.min;
+      drillStats.set(d.id, cur);
+
+      const cCur = catStats.get(d.cat) || { count: 0, min: 0 };
+      cCur.count += 1;
+      cCur.min += Number(entry.min) || d.min;
+      catStats.set(d.cat, cCur);
+    });
+  });
+
+  // Favorites list
+  const favWrap = document.getElementById('stats-fav-list');
+  const favDrills = DRILLS.filter((d) => state.favorites.has(d.id));
+  if (!favDrills.length) {
+    favWrap.innerHTML = `<div class="empty-hint">Nessun esercizio preferito. Clicca ☆ su un drill per salvarlo qui.</div>`;
+  } else {
+    favWrap.innerHTML = favDrills.map((d) => {
+      const st = drillStats.get(d.id);
+      const stText = st ? `${st.count}× · ${formatMinutes(st.min)}` : `${getDrillMinutes(d.id)} min`;
+      return `
+        <div class="fav-row" data-id="${d.id}">
+          <div class="fav-row-info">
+            <div class="fav-row-title">${d.name}</div>
+            <div class="fav-row-sub">${d.cat.toUpperCase()} · ${stText}</div>
+          </div>
+          <button class="dc-fav is-fav" data-unfav="${d.id}" type="button" title="Rimuovi dai preferiti">★</button>
+        </div>
+      `;
+    }).join('');
+
+    favWrap.querySelectorAll('.fav-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        const unfav = e.target.closest('[data-unfav]');
+        if (unfav) {
+          e.stopPropagation();
+          toggleFavorite(unfav.dataset.unfav);
+          return;
+        }
+        selectDrill(row.dataset.id, null);
+        showToast(`Caricato in 3D: ${getDrill(row.dataset.id).name}`);
+      });
+    });
+  }
+
+  // Top 5 most practiced drills
+  const topWrap = document.getElementById('stats-top-drills');
+  const topList = [...drillStats.entries()]
+    .sort((a, b) => b[1].count - a[1].count || b[1].min - a[1].min)
+    .slice(0, 5);
+  if (!topList.length) {
+    topWrap.innerHTML = `<div class="empty-hint">Completa e salva il primo allenamento per vedere i tuoi drill più eseguiti.</div>`;
+  } else {
+    topWrap.innerHTML = topList.map(([id, st], i) => {
+      const d = getDrill(id);
+      return `
+        <div class="top-drill-row">
+          <span class="top-drill-rank">#${i + 1}</span>
+          <span class="top-drill-name">${d.name}</span>
+          <span class="top-drill-stat">${st.count}× · ${st.min}m</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Category breakdown bars
+  const catWrap = document.getElementById('stats-cat-bars');
+  const sortedCats = [...catStats.entries()].sort((a, b) => b[1].min - a[1].min);
+  if (!sortedCats.length) {
+    catWrap.innerHTML = '';
+    catWrap.style.display = 'none';
+  } else {
+    catWrap.style.display = 'flex';
+    const maxCatMin = Math.max(1, ...sortedCats.map(([, s]) => s.min));
+    catWrap.innerHTML = sortedCats.map(([cat, st]) => {
+      const pct = Math.round((st.min / maxCatMin) * 100);
+      return `
+        <div class="cat-bar-item">
+          <div class="cat-bar-head">
+            <strong>${cat}</strong>
+            <span>${st.count} drill · ${formatMinutes(st.min)}</span>
+          </div>
+          <div class="cat-bar-track">
+            <div class="cat-bar-fill" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Session History list
+  const histWrap = document.getElementById('session-history-list');
+  if (!state.history.length) {
+    histWrap.innerHTML = `<div class="empty-hint">Nessun allenamento salvato ancora. Spunta i drill fatti e premi "Salva Allenamento".</div>`;
+  } else {
+    histWrap.innerHTML = [...state.history].reverse().slice(0, 20).map((s) => {
+      const dt = new Date(s.date);
+      const dateStr = dt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+      const timeStr = dt.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      const nDrills = s.drills?.length || 0;
+      return `
+        <div class="hist-row">
+          <div class="hist-main">
+            <div class="hist-title">
+              <span class="hist-date">${dateStr} ${timeStr}</span>
+              <span>${s.label}</span>
+            </div>
+            <div class="hist-meta">${nDrills} drill completati · ${formatMinutes(s.totalMin)}</div>
+          </div>
+          <button class="hist-del" data-del-id="${s.id}" type="button" title="Elimina sessione">×</button>
+        </div>
+      `;
+    }).join('');
+
+    histWrap.querySelectorAll('.hist-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.history = state.history.filter((s) => s.id !== btn.dataset.delId);
+        persistHistory();
+        renderStatsTab();
+        showToast('Sessione eliminata dallo storico');
+      });
+    });
+  }
+}
+
+function drawWeeklyChart() {
+  const c = document.getElementById('weekly-chart');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const buckets = computeWeeklyBuckets(8);
+  const isSessions = state.weeklyChartMode === 'sessions';
+  const vals = buckets.map((b) => (isSessions ? b.sessions : b.minutes));
+  const maxVal = isSessions ? Math.max(4, ...vals) : Math.max(40, ...vals);
+
+  const padTop = 22;
+  const padBottom = 24;
+  const padX = 14;
+  const chartH = h - padTop - padBottom;
+  const slotW = (w - padX * 2) / buckets.length;
+  const barW = Math.min(28, slotW - 10);
+
+  // Target line (4 sessions/week in sessions mode)
+  if (isSessions) {
+    const targetY = padTop + chartH - (4 / maxVal) * chartH;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.3)';
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, targetY);
+    ctx.lineTo(w - padX, targetY);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.65)';
+    ctx.font = '9px JetBrains Mono, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('target 4', w - padX, targetY - 4);
+  }
+
+  buckets.forEach((b, i) => {
+    const val = vals[i];
+    const cx = padX + i * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    const barH = val > 0 ? Math.max(4, (val / maxVal) * chartH) : 2;
+    const y = padTop + chartH - barH;
+
+    // Bar fill
+    if (val > 0) {
+      const grad = ctx.createLinearGradient(0, y, 0, padTop + chartH);
+      if (b.isCurrent) {
+        grad.addColorStop(0, '#39ff88');
+        grad.addColorStop(1, '#00c48c');
+      } else {
+        grad.addColorStop(0, '#00f0ff');
+        grad.addColorStop(1, '#3b82f6');
+      }
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    }
+
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x, y, barW, barH, [4, 4, 2, 2]) : ctx.rect(x, y, barW, barH);
+    ctx.fill();
+
+    // Value label
+    if (val > 0) {
+      ctx.fillStyle = b.isCurrent ? '#39ff88' : '#edf2f7';
+      ctx.font = '600 10px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(isSessions ? String(val) : `${val}m`, cx, y - 5);
+    }
+
+    // Week label
+    ctx.fillStyle = b.isCurrent ? '#39ff88' : '#8a99b3';
+    ctx.font = '9px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, cx, h - 8);
   });
 }
 
@@ -318,7 +962,6 @@ function drawBenchChart() {
   const w = c.width, h = c.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle horizontal grid
   ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1;
   [0.25, 0.5, 0.75].forEach((k) => {
@@ -351,13 +994,14 @@ function drawBenchChart() {
   drawSeries(state.benchmarks.map((b) => b.open), '#39ff88', 20);
 }
 
-// Event Wiring
+// ==================== EVENT WIRING ====================
 document.querySelectorAll('.nav-pill').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.nav-pill').forEach((b) => b.classList.remove('active'));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+    if (btn.dataset.tab === 'stats') renderStatsTab();
   });
 });
 
@@ -378,18 +1022,61 @@ document.querySelectorAll('.cam-btn').forEach((btn) => {
   });
 });
 
-document.getElementById('timer-play').addEventListener('click', toggleTimer);
-document.getElementById('timer-reset').addEventListener('click', () => {
-  stopTimer();
-  state.timerSeconds = state.timerTotal;
-  renderTimer();
+// HUD Session Controls
+document.getElementById('hud-fav-btn').addEventListener('click', () => toggleFavorite(state.activeDrillId));
+document.getElementById('hud-done-btn').addEventListener('click', () => {
+  toggleItemDone(getCurrentItemKey(), state.activeDrillId, state.level);
 });
-document.getElementById('timer-done').addEventListener('click', markCurrentDone);
+document.getElementById('min-dec').addEventListener('click', () => adjustCurrentMinutes(-1));
+document.getElementById('min-inc').addEventListener('click', () => adjustCurrentMinutes(1));
+document.getElementById('hud-next-btn').addEventListener('click', goNextDrill);
+document.getElementById('save-session-btn').addEventListener('click', saveCurrentSession);
+document.getElementById('reset-session-btn').addEventListener('click', resetActiveSession);
 document.getElementById('sound-toggle').addEventListener('click', (e) => {
   state.soundEnabled = !state.soundEnabled;
   e.target.textContent = state.soundEnabled ? '🔊' : '🔇';
 });
 
+// Stats Tab Controls
+document.getElementById('stats-quick-save').addEventListener('click', saveCurrentSession);
+document.querySelectorAll('[data-chart-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.weeklyChartMode = btn.dataset.chartMode;
+    document.querySelectorAll('[data-chart-mode]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.chartMode === state.weeklyChartMode)
+    );
+    drawWeeklyChart();
+  });
+});
+
+document.getElementById('clear-history-btn').addEventListener('click', () => {
+  if (!state.history.length) return;
+  if (!confirm('Vuoi davvero cancellare tutto lo storico degli allenamenti?')) return;
+  state.history = [];
+  persistHistory();
+  renderStatsTab();
+  showToast('Storico allenamenti azzerato');
+});
+
+document.getElementById('export-stats-btn').addEventListener('click', () => {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    favorites: [...state.favorites],
+    history: state.history,
+    benchmarks: state.benchmarks,
+    activeSession: state.completed,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `eleven-lab-stats-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Backup JSON esportato');
+});
+
+// Benchmarks Form
 document.getElementById('bench-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const flk = Number(document.getElementById('b-flk').value);
@@ -419,8 +1106,12 @@ if (mobileExpandBtn) {
 }
 
 // Boot
+document.querySelectorAll('.lvl-btn').forEach((b) =>
+  b.classList.toggle('active', Number(b.dataset.level) === state.level)
+);
 renderDayTabs();
 renderLibraryFilters();
 renderScienceTab();
+renderStatsTab();
 updateProgressBadge();
-selectDrill('02', '1-2', 2);
+selectDrill(state.activeDrillId, state.activeBlockKey, state.level);
