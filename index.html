@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELEVEN // LAB — Scientific VR Table Tennis Training</title>
+  <meta name="description" content="Protocollo scientifico di allenamento tennistavolo in VR (Eleven Table Tennis) con simulatore 3D Three.js, timer integrato e tracking 12 settimane." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Fullscreen Three.js 3D Table Tennis Arena (dedicated card on mobile) -->
+  <div id="canvas-wrap">
+    <canvas id="arena-canvas"></canvas>
+    <div class="vignette"></div>
+    <div class="mobile-stage-badge">
+      <span class="dot c-block"></span>
+      <span id="mobile-stage-title">PH L2 - 02 Classic Falkenberg</span>
+      <button class="mobile-expand-btn" id="mobile-expand-btn" type="button" title="Espandi vista 3D">⛶</button>
+    </div>
+  </div>
+
+  <!-- Top Navigation HUD -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-name">ELEVEN <span class="slash">//</span> LAB</span>
+      <span class="brand-tag">VR MOTOR LEARNING SYSTEM</span>
+    </div>
+
+    <nav class="nav-pills" aria-label="Sezioni">
+      <button class="nav-pill active" data-tab="protocol">Protocollo 4G</button>
+      <button class="nav-pill" data-tab="library">32 Drill</button>
+      <button class="nav-pill" data-tab="science">12 Sett. &amp; Scienza</button>
+    </nav>
+
+    <div class="level-switch" role="group" aria-label="Livello intensità">
+      <button class="lvl-btn" data-level="1">LEV 1 <span>PH</span></button>
+      <button class="lvl-btn active" data-level="2">LEV 2 <span>PH L2</span></button>
+    </div>
+  </header>
+
+  <!-- Floating 3D Arena Controls & Live Telemetry -->
+  <aside class="arena-hud">
+    <div class="hud-card hud-drill-info">
+      <div class="hud-eyebrow">
+        <span id="hud-category">FOOTWORK</span>
+        <span class="sep">•</span>
+        <span id="hud-order">SEQUENZIALE</span>
+      </div>
+      <h1 id="hud-drill-name">PH L2 - 02 Classic Falkenberg</h1>
+      <p id="hud-drill-desc">BH → BH (pivot FH) → Wide FH. Salti laterali sugli spostamenti lunghi.</p>
+
+      <div class="telemetry-grid">
+        <div class="tele-box">
+          <span class="tele-label">SPIN</span>
+          <span class="tele-val" id="tele-spin">+45 ±10 rps</span>
+        </div>
+        <div class="tele-box">
+          <span class="tele-label">VELOCITÀ</span>
+          <span class="tele-val" id="tele-speed">10.2 m/s</span>
+        </div>
+        <div class="tele-box">
+          <span class="tele-label">RITMO</span>
+          <span class="tele-val" id="tele-rate">0.75 s</span>
+        </div>
+        <div class="tele-box">
+          <span class="tele-label">DURATA</span>
+          <span class="tele-val" id="tele-dur">4:00</span>
+        </div>
+      </div>
+
+      <!-- Sequence Pill Visualizer -->
+      <div class="sequence-strip" id="sequence-strip"></div>
+    </div>
+
+    <!-- Live Session Timer -->
+    <div class="hud-card hud-timer">
+      <div class="timer-top">
+        <span class="hud-eyebrow">DRILL TIMER</span>
+        <button class="icon-btn" id="sound-toggle" title="Audio segnali">🔊</button>
+      </div>
+      <div class="timer-display" id="timer-display">04:00</div>
+      <div class="timer-progress-track">
+        <div class="timer-progress-fill" id="timer-progress"></div>
+      </div>
+      <div class="timer-controls">
+        <button class="btn-primary" id="timer-play">▶ Avvia</button>
+        <button class="btn-ghost" id="timer-reset">↺ Reset</button>
+        <button class="btn-ghost" id="timer-done" title="Segna completato">✓ Fatto</button>
+      </div>
+    </div>
+
+    <!-- Camera Presets & Spin Legend -->
+    <div class="hud-bottom-bar">
+      <div class="cam-pills" role="group" aria-label="Vista 3D">
+        <button class="cam-btn active" data-cam="player">POV Giocatore</button>
+        <button class="cam-btn" data-cam="side">Lato Coach</button>
+        <button class="cam-btn" data-cam="top">Tattica Alto</button>
+        <button class="cam-btn" data-cam="orbit">Orbit</button>
+      </div>
+      <div class="legend-pills">
+        <span class="leg"><i class="dot c-block"></i>Block</span>
+        <span class="leg"><i class="dot c-top"></i>Topspin</span>
+        <span class="leg"><i class="dot c-bs"></i>Backspin</span>
+        <span class="leg"><i class="dot c-flat"></i>Flat</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Interactive Drawer / Panel -->
+  <main class="drawer" id="main-drawer">
+    <!-- TAB 1: 4-DAY SCIENTIFIC PROTOCOL -->
+    <section class="tab-panel active" id="tab-protocol">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">MESOCICLO 4 GIORNI / SETTIMANA</span>
+          <h2>Piano Scientifico</h2>
+        </div>
+        <div class="progress-badge">
+          <span id="completed-count">0</span>/<span id="total-plan-count">20</span> blocchi
+        </div>
+      </div>
+
+      <div class="day-tabs" id="day-tabs"></div>
+
+      <div class="day-summary" id="day-summary"></div>
+
+      <div class="drill-list" id="day-drill-list"></div>
+    </section>
+
+    <!-- TAB 2: ALL 32 DRILLS EXPLORER -->
+    <section class="tab-panel" id="tab-library">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">BALL MACHINE LIBRARY (L1 + L2)</span>
+          <h2>Tutti i 32 Drill</h2>
+        </div>
+      </div>
+
+      <div class="filter-row" id="category-filters"></div>
+      <div class="drill-list compact" id="library-drill-list"></div>
+    </section>
+
+    <!-- TAB 3: 12-WEEK PROGRESSION & BENCHMARK LAB -->
+    <section class="tab-panel" id="tab-science">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">EVIDENCE-BASED MOTOR LEARNING</span>
+          <h2>12 Settimane &amp; Test</h2>
+        </div>
+      </div>
+
+      <div class="phase-grid" id="phase-grid"></div>
+
+      <div class="bench-card">
+        <div class="bench-head">
+          <div>
+            <span class="eyebrow">BENCHMARK OGNI 3 SETTIMANE</span>
+            <h3>Registra i tuoi progressi</h3>
+          </div>
+          <button class="btn-ghost small" id="clear-bench" title="Azzera storico">Reset</button>
+        </div>
+
+        <form id="bench-form" class="bench-form">
+          <label>
+            <span>Falkenberg L2 (1m streak)</span>
+            <input type="number" id="b-flk" min="0" max="300" placeholder="es. 24" required />
+          </label>
+          <label>
+            <span>Counter-Top L2 (2m streak)</span>
+            <input type="number" id="b-ct" min="0" max="300" placeholder="es. 18" required />
+          </label>
+          <label>
+            <span>Open After Short (/20)</span>
+            <input type="number" id="b-open" min="0" max="20" placeholder="es. 14" required />
+          </label>
+          <button type="submit" class="btn-primary full">+ Salva Test</button>
+        </form>
+
+        <canvas id="bench-chart" width="380" height="130"></canvas>
+        <div class="bench-log" id="bench-log"></div>
+      </div>
+
+      <div class="science-cards" id="science-cards"></div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
