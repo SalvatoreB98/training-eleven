@@ -38,16 +38,22 @@
       <span class="brand-tag">VR MOTOR LEARNING SYSTEM</span>
     </div>
 
-    <nav class="nav-pills" aria-label="Sezioni">
-      <button class="nav-pill active" data-tab="protocol">Protocollo 4G</button>
-      <button class="nav-pill" data-tab="library">32 Drill</button>
-      <button class="nav-pill" data-tab="stats">Statistiche</button>
-      <button class="nav-pill" data-tab="science">12 Sett. &amp; Scienza</button>
+    <nav class="nav-pills" aria-label="Navigation">
+      <button class="nav-pill active" data-tab="protocol" data-i18n="tabProtocol">Protocollo 4G</button>
+      <button class="nav-pill" data-tab="library" data-i18n="tabLibrary">32 Drill</button>
+      <button class="nav-pill" data-tab="stats" data-i18n="tabStats">Statistiche</button>
+      <button class="nav-pill" data-tab="science" data-i18n="tabScience">12 Sett. &amp; Scienza</button>
     </nav>
 
-    <div class="level-switch" role="group" aria-label="Livello intensità">
-      <button class="lvl-btn" data-level="1">LEV 1 <span>PH</span></button>
-      <button class="lvl-btn active" data-level="2">LEV 2 <span>PH L2</span></button>
+    <div class="top-controls">
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="it" type="button">IT</button>
+        <button class="lang-btn" data-lang="en" type="button">EN</button>
+      </div>
+      <div class="level-switch" role="group" aria-label="Intensity level">
+        <button class="lvl-btn" data-level="1">LEV 1 <span>PH</span></button>
+        <button class="lvl-btn active" data-level="2">LEV 2 <span>PH L2</span></button>
+      </div>
     </div>
   </header>
 
@@ -67,19 +73,19 @@
 
       <div class="telemetry-grid">
         <div class="tele-box">
-          <span class="tele-label">SPIN</span>
+          <span class="tele-label" data-i18n="spin">SPIN</span>
           <span class="tele-val" id="tele-spin">+45 ±10 rps</span>
         </div>
         <div class="tele-box">
-          <span class="tele-label">VELOCITÀ</span>
+          <span class="tele-label" data-i18n="speed">VELOCITÀ</span>
           <span class="tele-val" id="tele-speed">10.2 m/s</span>
         </div>
         <div class="tele-box">
-          <span class="tele-label">RITMO</span>
+          <span class="tele-label" data-i18n="rate">RITMO</span>
           <span class="tele-val" id="tele-rate">0.75 s</span>
         </div>
         <div class="tele-box">
-          <span class="tele-label">DURATA</span>
+          <span class="tele-label" data-i18n="duration">DURATA</span>
           <span class="tele-val" id="tele-dur">4:00</span>
         </div>
       </div>
@@ -91,10 +97,10 @@
     <!-- Session Checklist & Ball Machine Log -->
     <div class="hud-card hud-session">
       <div class="session-top">
-        <span class="hud-eyebrow">SESSIONE ATTIVA</span>
+        <span class="hud-eyebrow" data-i18n="activeSession">SESSIONE ATTIVA</span>
         <div class="session-top-actions">
           <span class="session-pill" id="session-live-pill">0 drill · 0 min</span>
-          <button class="icon-btn" id="sound-toggle" type="button" title="Audio segnali">🔊</button>
+          <button class="icon-btn" id="sound-toggle" type="button" title="Audio">🔊</button>
         </div>
       </div>
 
@@ -103,12 +109,12 @@
           <span class="check-box" id="hud-done-icon">✓</span>
           <span id="hud-done-label">Segna Fatto</span>
         </button>
-        <div class="min-stepper" title="Minuti sulla ball machine del visore">
-          <button class="step-btn" id="min-dec" type="button" aria-label="Riduci minuti">−</button>
+        <div class="min-stepper">
+          <button class="step-btn" id="min-dec" type="button" aria-label="-">−</button>
           <span class="step-val"><strong id="session-drill-min">4</strong>m</span>
-          <button class="step-btn" id="min-inc" type="button" aria-label="Aumenta minuti">+</button>
+          <button class="step-btn" id="min-inc" type="button" aria-label="+">+</button>
         </div>
-        <button class="btn-ghost" id="hud-next-btn" type="button" title="Prossimo drill">Avanti →</button>
+        <button class="btn-ghost" id="hud-next-btn" type="button" data-i18n="nextBtn">Avanti →</button>
       </div>
 
       <div class="timer-progress-track">
@@ -117,17 +123,17 @@
 
       <div class="session-footer">
         <button class="btn-save-session" id="save-session-btn" type="button">✓ Salva Allenamento</button>
-        <button class="btn-ghost small" id="reset-session-btn" type="button" title="Azzera le spunte della sessione attiva">Azzera</button>
+        <button class="btn-ghost small" id="reset-session-btn" type="button" data-i18n="clearBtn">Azzera</button>
       </div>
     </div>
 
     <!-- Camera Presets & Spin Legend -->
     <div class="hud-bottom-bar">
-      <div class="cam-pills" role="group" aria-label="Vista 3D">
-        <button class="cam-btn active" data-cam="player">POV Giocatore</button>
-        <button class="cam-btn" data-cam="side">Lato Coach</button>
-        <button class="cam-btn" data-cam="top">Tattica Alto</button>
-        <button class="cam-btn" data-cam="orbit">Orbit</button>
+      <div class="cam-pills" role="group" aria-label="3D View">
+        <button class="cam-btn active" data-cam="player" data-i18n="camPlayer">POV Giocatore</button>
+        <button class="cam-btn" data-cam="side" data-i18n="camSide">Lato Coach</button>
+        <button class="cam-btn" data-cam="top" data-i18n="camTop">Tattica Alto</button>
+        <button class="cam-btn" data-cam="orbit" data-i18n="camOrbit">Orbit</button>
       </div>
       <div class="legend-pills">
         <span class="leg"><i class="dot c-block"></i>Block</span>
@@ -144,11 +150,11 @@
     <section class="tab-panel active" id="tab-protocol">
       <div class="panel-head">
         <div>
-          <span class="eyebrow">MESOCICLO 4 GIORNI / SETTIMANA</span>
-          <h2>Piano Scientifico</h2>
+          <span class="eyebrow" data-i18n="protoEyebrow">MESOCICLO 4 GIORNI / SETTIMANA</span>
+          <h2 data-i18n="protoTitle">Piano Scientifico</h2>
         </div>
         <div class="progress-badge">
-          <span id="completed-count">0</span>/<span id="total-plan-count">24</span> fatti
+          <span id="completed-count">0</span>/<span id="total-plan-count">24</span> <span data-i18n="doneWord">fatti</span>
         </div>
       </div>
 
@@ -163,8 +169,8 @@
     <section class="tab-panel" id="tab-library">
       <div class="panel-head">
         <div>
-          <span class="eyebrow">BALL MACHINE LIBRARY (L1 + L2)</span>
-          <h2>Tutti i 32 Drill</h2>
+          <span class="eyebrow" data-i18n="libEyebrow">BALL MACHINE LIBRARY (L1 + L2)</span>
+          <h2 data-i18n="libTitle">Tutti i 32 Drill</h2>
         </div>
       </div>
 
@@ -176,11 +182,11 @@
     <section class="tab-panel" id="tab-stats">
       <div class="panel-head">
         <div>
-          <span class="eyebrow">TRACKING &amp; ANALYTICS</span>
-          <h2>Statistiche</h2>
+          <span class="eyebrow" data-i18n="statsEyebrow">TRACKING &amp; ANALYTICS</span>
+          <h2 data-i18n="statsTitle">Statistiche</h2>
         </div>
         <div class="stats-head-actions">
-          <button class="btn-ghost small" id="export-stats-btn" type="button" title="Esporta backup JSON">Esporta</button>
+          <button class="btn-ghost small" id="export-stats-btn" type="button" data-i18n="exportBtn">Esporta</button>
         </div>
       </div>
 
@@ -188,30 +194,30 @@
       <div class="active-session-banner hidden" id="stats-active-banner">
         <div>
           <strong id="stats-active-text">Sessione in corso: 0 drill · 0 min</strong>
-          <span>Salvala per aggiungerla allo storico settimanale.</span>
+          <span data-i18n="unsavedSub">Salvala per aggiungerla allo storico settimanale.</span>
         </div>
-        <button class="btn-primary small" id="stats-quick-save" type="button">Salva ora</button>
+        <button class="btn-primary small" id="stats-quick-save" type="button" data-i18n="saveNow">Salva ora</button>
       </div>
 
       <!-- KPI Grid -->
       <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">TEMPO TOTALE</span>
+          <span class="kpi-label" data-i18n="kpiTotalTime">TEMPO TOTALE</span>
           <strong class="kpi-value c-cyan-txt" id="kpi-total-time">0 min</strong>
           <span class="kpi-sub" id="kpi-avg-time">Media 0 min/sess.</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">QUESTA SETTIMANA</span>
+          <span class="kpi-label" data-i18n="kpiThisWeek">QUESTA SETTIMANA</span>
           <strong class="kpi-value c-lime-txt" id="kpi-week-sessions">0 / 4</strong>
           <span class="kpi-sub" id="kpi-week-avg">Media 0.0 / sett.</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">ALLENAMENTI</span>
+          <span class="kpi-label" data-i18n="kpiWorkouts">ALLENAMENTI</span>
           <strong class="kpi-value" id="kpi-total-sessions">0</strong>
           <span class="kpi-sub" id="kpi-streak">Streak: 0 sett.</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">DRILL FATTI</span>
+          <span class="kpi-label" data-i18n="kpiDrillsDone">DRILL FATTI</span>
           <strong class="kpi-value c-coral-txt" id="kpi-total-drills">0</strong>
           <span class="kpi-sub" id="kpi-fav-count">0 preferiti</span>
         </div>
@@ -221,12 +227,12 @@
       <div class="stats-card">
         <div class="stats-card-head">
           <div>
-            <span class="eyebrow">ULTIME 8 SETTIMANE</span>
-            <h3>Allenamenti a settimana</h3>
+            <span class="eyebrow" data-i18n="last8Weeks">ULTIME 8 SETTIMANE</span>
+            <h3 data-i18n="workoutsPerWeek">Allenamenti a settimana</h3>
           </div>
-          <div class="mini-toggle" role="group" aria-label="Metrica grafico">
-            <button class="mini-btn active" data-chart-mode="sessions" type="button">Sessioni</button>
-            <button class="mini-btn" data-chart-mode="minutes" type="button">Minuti</button>
+          <div class="mini-toggle" role="group" aria-label="Chart metric">
+            <button class="mini-btn active" data-chart-mode="sessions" type="button" data-i18n="chartSessions">Sessioni</button>
+            <button class="mini-btn" data-chart-mode="minutes" type="button" data-i18n="chartMinutes">Minuti</button>
           </div>
         </div>
         <canvas id="weekly-chart" width="380" height="145"></canvas>
@@ -236,8 +242,8 @@
       <div class="stats-card">
         <div class="stats-card-head">
           <div>
-            <span class="eyebrow">ACCESSO RAPIDO</span>
-            <h3>★ Esercizi Preferiti</h3>
+            <span class="eyebrow" data-i18n="quickAccess">ACCESSO RAPIDO</span>
+            <h3 data-i18n="favTitle">★ Esercizi Preferiti</h3>
           </div>
         </div>
         <div class="fav-list" id="stats-fav-list"></div>
@@ -247,8 +253,8 @@
       <div class="stats-card">
         <div class="stats-card-head">
           <div>
-            <span class="eyebrow">DISTRIBUZIONE ALLENAMENTO</span>
-            <h3>Top Drill &amp; Categorie</h3>
+            <span class="eyebrow" data-i18n="distEyebrow">DISTRIBUZIONE ALLENAMENTO</span>
+            <h3 data-i18n="topDrillsTitle">Top Drill &amp; Categorie</h3>
           </div>
         </div>
         <div class="top-drills-list" id="stats-top-drills"></div>
@@ -259,10 +265,10 @@
       <div class="stats-card">
         <div class="stats-card-head">
           <div>
-            <span class="eyebrow">CRONOLOGIA</span>
-            <h3>Storico Allenamenti</h3>
+            <span class="eyebrow" data-i18n="histEyebrow">CRONOLOGIA</span>
+            <h3 data-i18n="histTitle">Storico Allenamenti</h3>
           </div>
-          <button class="btn-ghost small" id="clear-history-btn" type="button" title="Cancella storico sessioni">Reset</button>
+          <button class="btn-ghost small" id="clear-history-btn" type="button">Reset</button>
         </div>
         <div class="session-history" id="session-history-list"></div>
       </div>
@@ -272,8 +278,8 @@
     <section class="tab-panel" id="tab-science">
       <div class="panel-head">
         <div>
-          <span class="eyebrow">EVIDENCE-BASED MOTOR LEARNING</span>
-          <h2>12 Settimane &amp; Test</h2>
+          <span class="eyebrow" data-i18n="sciEyebrow">EVIDENCE-BASED MOTOR LEARNING</span>
+          <h2 data-i18n="sciTitle">12 Settimane &amp; Test</h2>
         </div>
       </div>
 
@@ -282,26 +288,26 @@
       <div class="bench-card">
         <div class="bench-head">
           <div>
-            <span class="eyebrow">BENCHMARK OGNI 3 SETTIMANE</span>
-            <h3>Registra i tuoi progressi</h3>
+            <span class="eyebrow" data-i18n="benchEyebrow">BENCHMARK OGNI 3 SETTIMANE</span>
+            <h3 data-i18n="benchTitle">Registra i tuoi progressi</h3>
           </div>
-          <button class="btn-ghost small" id="clear-bench" title="Azzera storico">Reset</button>
+          <button class="btn-ghost small" id="clear-bench">Reset</button>
         </div>
 
         <form id="bench-form" class="bench-form">
           <label>
-            <span>Falkenberg L2 (1m streak)</span>
+            <span data-i18n="benchFlk">Falkenberg L2 (1m streak)</span>
             <input type="number" id="b-flk" min="0" max="300" placeholder="es. 24" required />
           </label>
           <label>
-            <span>Counter-Top L2 (2m streak)</span>
+            <span data-i18n="benchCt">Counter-Top L2 (2m streak)</span>
             <input type="number" id="b-ct" min="0" max="300" placeholder="es. 18" required />
           </label>
           <label>
-            <span>Open After Short (/20)</span>
+            <span data-i18n="benchOpen">Open After Short (/20)</span>
             <input type="number" id="b-open" min="0" max="20" placeholder="es. 14" required />
           </label>
-          <button type="submit" class="btn-primary full">+ Salva Test</button>
+          <button type="submit" class="btn-primary full" data-i18n="benchSave">+ Salva Test</button>
         </form>
 
         <canvas id="bench-chart" width="380" height="130"></canvas>
